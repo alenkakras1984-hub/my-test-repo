@@ -1,0 +1,230 @@
+# Задание № 2. Оценка зрелости EverBank по OWASP DSOMM
+
+## 1. Цель работы
+
+Оценить текущее состояние процессов безопасной разработки EverBank по модели OWASP DSOMM, зафиксировать картину по пяти измерениям на первом и втором уровнях зрелости, определить, что уже выполняется на первом уровне, и выбрать три активности, которые реально закрываются до конца курса.
+
+## 2. Сводная картина по пяти измерениям
+
+### 2.1. Уровень 1 (L1)
+
+| Измерение | Полностью | Частично / начато | Не реализовано | Не подтверждено | Всего L1 |
+|---|---:|---:|---:|---:|---:|
+| Build and Deployment | 2 | 2 | 2 | 0 | 6 |
+| Culture and Organization | 0 | 2 | 2 | 0 | 4 |
+| Implementation | 1 | 1 | 7 | 0 | 9 |
+| Information Gathering | 0 | 1 | 4 | 0 | 5 |
+| Test and Verification | 0 | 1 | 8 | 0 | 9 |
+| **Итого L1** | **3** | **7** | **23** | **0** | **33** |
+
+### 2.2. Уровень 2 (L2)
+
+| Измерение | Полностью | Частично / начато | Не реализовано | Не подтверждено | Всего L2 |
+|---|---:|---:|---:|---:|---:|
+| Build and Deployment | 0 | 2 | 10 | 0 | 12 |
+| Culture and Organization | 0 | 0 | 5 | 0 | 5 |
+| Implementation | 2 | 3 | 13 | 2 | 20 |
+| Information Gathering | 0 | 1 | 6 | 0 | 7 |
+| Test and Verification | 0 | 1 | 17 | 0 | 18 |
+| **Итого L2** | **2** | **7** | **51** | **2** | **62** |
+
+## 3. Build and Deployment
+
+### 3.1. Уровень 1
+
+| Активность | Ур. | Статус | Основание |
+|---|---:|---|---|
+| Определенный процесс сборки | 1 | частично | `build` job собирает 15 сервисов через buildah; в Maven Dockerfile `mvn -o -B package -DskipTests`, тесты не запускаются; процесс не описан документом |
+| Автоматизированный процесс развертывания | 1 | полностью | `deploy` job: `docker compose pull`, `up -d --remove-orphans`, `restart nginx`, healthcheck `curl -sfI localhost` |
+| Определенный процесс развертывания | 1 | частично | процесс виден в `.gitlab-ci.yml`, отдельного runbook нет |
+| Инвентаризация производственных компонентов | 1 | полностью | `docker-compose.yml` перечисляет 15 сервисов + postgres, redis, zookeeper, kafka, kafka-init, minio, nginx; `infra/ansible` |
+| Определена политика исправлений | 1 | не реализовано | документа и SLA нет |
+| Автоматические PR для исправлений | 1 | не реализовано | Renovate/Dependabot в репозитории нет |
+
+### 3.2. Уровень 2
+
+| Активность | Ур. | Статус | Основание |
+|---|---:|---|---|
+| Сборка и тестирование артефактов в виртуализированных средах | 2 | начато | сборка на раннере `build` (VM), не в одноразовом контейнере; в Maven Dockerfile `mvn -o -B package -DskipTests`, тесты в CI не запускаются |
+| Закрепление артефактов | 2 | не реализовано | ни один `FROM` в Dockerfile не закреплён по `@sha256` |
+| SBOM компонентов | 2 | не реализовано | SBOM не генерируется |
+| Определенный процесс вывода из эксплуатации | 2 | не реализовано | процесса нет; `main.tf` в репозитории отсутствует, есть только ansible |
+| Параметры конфигурации в зависимости от среды (секреты) | 2 | не реализовано | секреты захардкожены: `docker-compose.yml` (`JWT_SECRET`, `MERCHANT_API_KEY`, `POSTGRES_PASSWORD`, `MINIO_ROOT_PASSWORD`), `.env.example`, `infra/postgres/init.sql` (`auth_pwd`, `account_pwd`, `processing_pwd`), `services/kyc-service/app/core/settings.py` (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `JWT_SECRET`), `services/payment-gateway/internal/merchant/keys.go` (`sk_live_*`), `services/admin-panel/migrations/001_init.sql` (`admin`/`admin`); CI/CD variables: 0 project, 0 group; среда одна |
+| Оценка надежности используемых компонентов | 2 | не реализовано | базовые образы `debian:9`, `python:3.7`, `python:3.9`, `postgres:13`, `redis:6.0`, `nginx:1.18`, `bitnamilegacy/zookeeper:3.7`, `bitnamilegacy/kafka:3.4` — EOL/старые; `@sha256` не закреплён |
+| Инвентаризация производственных артефактов | 2 | частично | образы в registry с тегом по `$CI_COMMIT_SHORT_SHA`; digest и SBOM не фиксируются |
+| Автоматическое слияние автоматических PR | 2 | не реализовано | Renovate/Dependabot и автослияние не настроены |
+| Минимальный возраст релиза | 2 | не реализовано | практика не реализована |
+| Ночная сборка образов (базовых образов) | 2 | не реализовано | ночная сборка не настроена |
+| Сокращение поверхности атаки | 2 | не реализовано | используются полные образы с shell; Go-сервисы на `debian:9`, Python на `python:3.7`, `USER` не задан |
+| Usage of a maximum lifetime for images | 2 | не реализовано | ограничение срока жизни образов не настроено |
+
+**Вывод по измерению.** На L1 полностью закрыты автоматизированное развёртывание и инвентаризация производственных компонентов; процессы сборки и развёртывания описаны частично; политика исправлений и автоматические PR отсутствуют. На L2 полностью закрытых активностей нет: две активности в статусе «частично / начато», остальные не реализованы.
+
+## 4. Culture and Organization
+
+### 4.1. Уровень 1
+
+| Активность | Ур. | Статус | Основание |
+|---|---:|---|---|
+| Conduction of simple threat modeling on technical level | 1 | не реализовано | в репозитории нет реестра угроз/модели угроз; DFD построена в ходе оценки и отмечает границы доверия и внешние назначения (SSRF-векторы), но это артефакт оценки, а не подтверждённая практика команды |
+| Ad-Hoc Security trainings for software developers | 1 | не реализовано | ad-hoc обучения разработчиков не проводится |
+| Security consulting on request | 1 | начато | можно спросить у преподавателя |
+| Definition of simple BCDR practices for critical components | 1 | начато | есть `bootstrap.yml` (common) и `deploy.yml` (backup-agent), роль `backup-agent` (`backup_agent_user: svc-backup`, state dir `/var/lib/backup-agent`); восстановление не проверялось |
+
+### 4.2. Уровень 2
+
+| Активность | Ур. | Статус | Основание |
+|---|---:|---|---|
+| Information security targets are communicated | 2 | не реализовано | подтверждённой коммуникации целей ИБ нет |
+| Each team has a security champion | 2 | не реализовано | security champion в командах не назначен |
+| Regular security training for all | 2 | не реализовано | регулярное обучение не проводится |
+| Determining the protection requirement | 2 | не реализовано | процесс определения требований защиты не описан |
+| Approval by reviewing any new version | 2 | не реализовано | процесс утверждения новых версий через review не подтверждён |
+
+**Вывод по измерению.** Culture and Organization на L1 и L2 практически пустое: полностью закрытых активностей нет, на L1 две активности в статусе «начато», остальные не реализованы; на L2 все пять активностей не реализованы.
+
+## 5. Implementation
+
+### 5.1. Уровень 1
+
+| Активность | Ур. | Статус | Основание |
+|---|---:|---|---|
+| App. Hardening Level 1 (50%) | 1 | не реализовано | в коде подтверждены намеренные слабости: SQL f-string в forum `search.py`, SSTI в forum `preview.py` (Jinja2 `Template`), open redirect в forum `redirect.py`, JWT с `algorithms=[JWT_ALGORITHM, "none"]` в forum `auth.py`, `{{ post.rendered_body \| safe }}` в `thread.html`, `pickle.loads` в kyc OCR-кэше, path traversal в kyc `storage.py`, PAN/CVV/срок в plaintext в card-service |
+| Context-aware output encoding | 1 | не реализовано | `{{ post.rendered_body \| safe }}` в forum `thread.html`; вывод без контекстного кодирования |
+| Parametrization | 1 | не реализовано | raw SQL f-string в forum `search.py` |
+| App. Hardening Level 1 | 1 | не реализовано | см. выше: SQLi, SSTI, XSS, open redirect, insecure deserialization |
+| Version control | 1 | полностью | GitLab |
+| Enforce server-side authorization on every request | 1 | не реализовано | antifraud gRPC: «No auth-metadata check is performed — any caller can invoke CheckTransaction directly»; `grpc.WithInsecure()` в payment-gateway `processing/client.go` |
+| MFA for admins | 1 | не реализовано | MFA для администраторов не настроена |
+| Simple access control for systems | 1 | частично | на рабочей машине `helen` в группах `sudo`, `docker`, `adm`; `sshd_config` без явных `PermitRootLogin`/`PasswordAuthentication`; бастион не подтверждён |
+| Usage of edge encryption at transit | 1 | не реализовано | `infra/nginx/nginx.conf`: только `listen 80`, TLS нет; gRPC внутри `WithInsecure()`; `ss` на этой машине 80/443 не слушает |
+
+### 5.2. Уровень 2
+
+| Активность | Ур. | Статус | Основание |
+|---|---:|---|---|
+| Containers are running as non-root | 2 | не реализовано | ни в одном Dockerfile нет `USER`; Java/Python/Go-образы стартуют от root |
+| Require a PR before merging | 2 | не реализовано | Protected branches: 0 (`There are currently no protected branches`); approval rules: 0 |
+| Block force pushes | 2 | не реализовано | Protected branches: 0 |
+| Block pushes containing secrets | 2 | не реализовано | защита от push секретов не настроена |
+| Dismiss stale PR approvals | 2 | не реализовано | Protected branches: 0; approval rules: 0 |
+| Require status checks to pass | 2 | не реализовано | Protected branches: 0; status checks: 0 |
+| .gitignore | 2 | полностью | `.gitignore` в корне (включая `.env`, `*.log`, `node_modules`) и во фронте |
+| Local development linting & style checks performed | 2 | начато | есть `infra/ansible/.ansible-lint`; `collections` с `community.general >=9.0.0`, `ansible.posix >=1.5.4`; lint-job в CI отсутствует |
+| Account inventory | 2 | не реализовано | инвентаризации учёток нет |
+| Central identity provider for human access | 2 | не реализовано | единого IdP нет |
+| Least-privilege access baseline | 2 | частично | `NOPASSWD: ALL` через `kali-grant-root`, группа `docker`; пользователь раннера не подтверждён |
+| Backup | 2 | начато | есть роль `backup-agent` и `deploy.yml`; агент ходит по таймеру, state dir `/var/lib/backup-agent`; в `/var/backups` только dpkg/apt; восстановление не проверялось |
+| Baseline Hardening of the environment | 2 | не реализовано | `infra/postgres/pg_hba.conf`: `trust` для local и 127.0.0.1; `admin`/`admin` по умолчанию в admin-panel; gRPC `WithInsecure()`; reflection включён в antifraud/payment-gateway; признаков CIS не найдено; `sshd_config` на дефолтах |
+| Isolated networks for virtual environments | 2 | не подтверждено | на этой машине один `eth0 192.168.80.129/24` и `docker0`; изолированная подсеть students и бастион в дампе не видны |
+| Usage of an security account | 2 | не реализовано | подтверждения нет |
+| Usage of containers | 2 | полностью | контейнеры используются |
+| Usage of encryption at rest | 2 | не реализовано | шифрования данных при хранении нет; PAN/CVV/срок в plaintext в БД card-service |
+| Usage of test and production environments | 2 | не реализовано | среда одна: `.env.example` один, `grep prod\|stage\|dev` по compose пуст |
+| Virtual environments are limited | 2 | не подтверждено | подтверждения нет |
+| Filter outgoing traffic | 2 | не реализовано | `iptables`: `OUTPUT ACCEPT`; `FORWARD DROP` — только Docker; DFD фиксирует исходящие HTTP-запросы по произвольным URL: F3.14 callback мерчанта, F4.3 callback_url из вебхука, F7.4 import_url, F10.5 import_url, F12.6 callback_url из payload, F14.4 URL из формы админа |
+
+**Вывод по измерению.** На L1 полностью закрыт только контроль версий; простой контроль доступа к системам реализован частично; остальные активности L1 не реализованы. На L2 полностью закрыты `.gitignore` и использование контейнеров; три активности в статусе «частично / начато», две не подтверждены, остальные не реализованы. Настройки GitLab (`Protected branches: 0`, `Approval rules: 0`, `Status checks: 0`), Dockerfile (`USER` отсутствует, `-DskipTests`, EOL-базы) и конфиги (`pg_hba.conf` trust, `admin/admin`, `WithInsecure`) подтверждают статусы L2.
+
+## 6. Information Gathering
+
+### 6.1. Уровень 1
+
+| Активность | Ур. | Статус | Основание |
+|---|---:|---|---|
+| Centralized system logging | 1 | не реализовано | `journalctl` 416 МБ локально; приёмников на 514/5044/9200/3000/9090/9100 нет |
+| Simple application metrics | 1 | не реализовано | экспортёров метрик приложений нет |
+| Simple budget metrics | 1 | не реализовано | бюджетные метрики не собираются |
+| Simple system metrics | 1 | начато | в ansible есть роль `node-exporter`; на этой машине сервис не запущен |
+| Number of vulnerabilities/severity | 1 | не реализовано | VM-процесса нет |
+
+### 6.2. Уровень 2
+
+| Активность | Ур. | Статус | Основание |
+|---|---:|---|---|
+| Centralized application logging | 2 | не реализовано | централизованного сбора логов приложений нет |
+| Logging of security events | 2 | начато | локальные auth/audit-логи в journal; в antifraud есть audit logger с `RawPayload` в stdout/файл |
+| Alerting | 2 | не реализовано | alerting не настроен |
+| Monitoring of costs | 2 | не реализовано | мониторинг затрат не настроен |
+| Visualized metrics | 2 | не реализовано | визуализации метрик нет |
+| Number of vulnerabilities/severity/layer | 2 | не реализовано | VM-процесса нет |
+| Patching mean time to resolution via PR | 2 | не реализовано | метрика MTTR по PR не считается |
+
+**Вывод по измерению.** Information Gathering на L1 почти пустое: централизованное логирование, метрики приложений, бюджетные метрики и KPI по уязвимостям не реализованы; простые системные метрики только начаты. На L2 полностью закрытых активностей нет, одна активность в статусе «начато», остальные не реализованы.
+
+## 7. Test and Verification
+
+### 7.1. Уровень 1
+
+| Активность | Ур. | Статус | Основание |
+|---|---:|---|---|
+| Security unit tests for important components | 1 | не реализовано | unit-тесты в репозитории есть (`admin-panel/tests`, `forum-service/tests`, `kyc-service/tests`, `notification-service/tests`, `antifraud-service/internal/scoring/engine_test.go`), но они happy-path и не security-специфичные; тест `test_upload_svg_accepted_by_extension` в kyc-service фактически подтверждает приём SVG с XXE-пейлоадом; в CI тестовых job нет, Maven собирается с `-DskipTests`. Фактически выполняемой практики security unit tests нет |
+| Simple false positive treatment | 1 | не реализовано | процесс обработки false positive не настроен |
+| Treatment of defects with high or critical severity | 1 | не реализовано | процесс обработки дефектов высокой/критической важности не настроен |
+| Coverage of client side dynamic components | 1 | не реализовано | покрытие клиентских динамических компонентов не выполняется |
+| Test for exposed services | 1 | не реализовано | есть только разовая ручная проверка `ss -tulpn`; регулярного/автоматизированного теста открытых сервисов, job в CI или подтверждённого регламента нет. В `docker-compose.yml` наружу опубликованы 5432, 6379, 9092, 9100, 80, 8090, 9090; DFD фиксирует внешние назначения, но это не подтверждает регулярную практику тестирования |
+| Exploit likelihood estimation | 1 | не реализовано | оценка вероятности эксплуатации не выполняется |
+| Test for stored secrets in build artifacts | 1 | не реализовано | проверка секретов в build-артефактах не настроена |
+| Test for stored secrets in code | 1 | начато | `ci/secret-detection-template.yml` содержит только `stages: - security`, джобов нет; секреты реально лежат в `docker-compose.yml`, `.env.example`, `infra/postgres/init.sql`, `services/kyc-service/app/core/settings.py`, `services/payment-gateway/internal/merchant/keys.go`, `services/admin-panel/migrations/001_init.sql` |
+| Default settings for intensity | 1 | не реализовано | настройки интенсивности тестирования по умолчанию не заданы |
+
+### 7.2. Уровень 2
+
+| Активность | Ур. | Статус | Основание |
+|---|---:|---|---|
+| Security integration tests for important components | 2 | не реализовано | security integration tests отсутствуют |
+| Smoke Test | 2 | начато | в `deploy` только `curl -sfI localhost` — проверка шлюза |
+| Artifact-based false positive treatment | 2 | не реализовано | процесс обработки FP по артефактам не настроен |
+| Simple visualization of defects | 2 | не реализовано | визуализации дефектов нет |
+| Fix based on accessibility | 2 | не реализовано | практика не реализована |
+| Simple Scan | 2 | не реализовано | простой динамический скан не настроен |
+| Test network segmentation | 2 | не реализовано | тест сегментации сети не выполняется |
+| Test of the configuration of cloud environments | 2 | не реализовано | облака нет |
+| Software Composition Analysis (server side) | 2 | не реализовано | SCA в CI не настроен; в Maven есть `spring-boot-starter-test`, в Go — `testify`, в Python — pytest, но анализа зависимостей нет |
+| Test for Time to Patch | 2 | не реализовано | метрика Time to Patch не проверяется |
+| Test libyear | 2 | не реализовано | test libyear не выполняется |
+| Test cluster deployment resources | 2 | не реализовано | проверка ресурсов кластера не настроена |
+| Test for image lifetime | 2 | не реализовано | проверка срока жизни образов не настроена |
+| Test of virtualized environments | 2 | не реализовано | тест виртуализированных сред не выполняется |
+| Test the cloud configuration | 2 | не реализовано | облака нет |
+| Test the definition of virtualized environments | 2 | не реализовано | проверка определения виртуализированных сред не настроена |
+| Test for malware | 2 | не реализовано | проверка на malware не настроена |
+| Regular automated tests | 2 | не реализовано | тесты в репозитории есть, но в `.gitlab-ci.yml` нет ни одного тестового job; Maven собирается с `-DskipTests` |
+
+**Вывод по измерению.** Test and Verification на L1 не имеет полностью закрытых активностей: одна активность в статусе «начато» (`Test for stored secrets in code`), остальные не реализованы. Статусы `Security unit tests` и `Test for exposed services` снижены до «не реализовано», так как фактически выполняемая практика их не подтверждает. На L2 также нет полностью закрытых активностей: только `Smoke Test` в статусе «начато», остальные не реализованы.
+
+## 8. Список 1 — что уже выполняется на первом уровне
+
+### 8.1. Полностью закрыто на L1
+
+1. **Автоматизированный процесс развертывания** (Build and Deployment / Deployment, L1).
+2. **Инвентаризация производственных компонентов** (Build and Deployment / Deployment, L1).
+3. **Version control** (Implementation / Development and Source Control, L1).
+
+### 8.2. Частично / начато на L1
+
+- Определенный процесс сборки (Build and Deployment / Сборка, L1) — частично;
+- Определенный процесс развертывания (Build and Deployment / Deployment, L1) — частично;
+- Security consulting on request (Culture and Organization / Education and Guidance, L1) — начато;
+- Definition of simple BCDR practices for critical components (Culture and Organization / Process, L1) — начато;
+- Simple access control for systems (Implementation / IAM, L1) — частично;
+- Simple system metrics (Information Gathering / Monitoring, L1) — начато;
+- Test for stored secrets in code (Test and Verification / Static depth for infrastructure, L1) — начато.
+
+## 9. Список 2 — три активности, которые реально закрываются до конца курса
+
+1. **Test for stored secrets in code** (Test and Verification / Static depth for infrastructure, L1). Добавить джобы в `ci/secret-detection-template.yml` — сейчас там только `stages: - security`. Сканер должен поймать то, что уже лежит в `docker-compose.yml`, `.env.example`, `infra/postgres/init.sql`, `services/kyc-service/app/core/settings.py`, `services/payment-gateway/internal/merchant/keys.go`, `services/admin-panel/migrations/001_init.sql`: `JWT_SECRET`, `MERCHANT_API_KEY`, `POSTGRES_PASSWORD`, `MINIO_ROOT_PASSWORD`, `auth_pwd`/`account_pwd`/`processing_pwd`, `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`, `sk_live_*`, `admin`/`admin`. Закрывается конфигом, код менять не надо.
+
+2. **Software Composition Analysis (server side)** (Test and Verification / Static depth for applications, L2). Добавить в CI шаг SCA по `pom.xml` / `go.mod` / `requirements.txt` / `package-lock.json` (Trivy, Grype, Syft или dependency-check), вывод в лог или artifact. Закрывается конфигом, код менять не надо.
+
+3. **Centralized system logging** (Information Gathering / Logging, L1). Перевести системные логи `s2-build`, `s2-deploy`, `s2-executor` из локальных в централизованные: `rsyslog`-форвард на одну машину или регулярный экспорт `journalctl`. ELK не обязателен. Закрывается конфигом, код менять не надо.
+
+## 10. Итоговое заключение
+
+Оценка EverBank по OWASP DSOMM показала: на первом уровне полностью закрыты три активности — автоматизированное развёртывание, инвентаризация производственных компонентов и контроль версий. Ещё семь активностей L1 находятся в статусе «частично / начато», 23 активности L1 не реализованы.
+
+На втором уровне полностью закрыты две активности — `.gitignore` и использование контейнеров, семь активностей L2 в статусе «частично / начато», две не подтверждены, 51 активность L2 не реализована. Настройки GitLab (`Protected branches: 0`, `Approval rules: 0`, `Status checks: 0`), Dockerfile (`USER` отсутствует, `-DskipTests`, EOL-базы), конфиги (`pg_hba.conf` trust, `admin/admin`, `WithInsecure`) и DFD (исходящие HTTP по произвольным URL: F3.14, F4.3, F7.4, F10.5, F12.6, F14.4) подтверждают статусы.
+
+Статусы `Security unit tests for important components` и `Test for exposed services` пересмотрены на «не реализовано»: unit-тесты есть, но они happy-path и не security-специфичные (тест kyc фактически подтверждает приём SVG с XXE), в CI тестовых job нет, Maven собирается с `-DskipTests`; разовая ручная `ss -tulpn` не подтверждает регулярное тестирование открытых сервисов.
+
+Три активности, которые реально закрываются до конца курса: секрет-сканирование кода, SCA на стороне сервера и централизованное системное логирование. Все три закрываются конфигом, без изменения кода.
